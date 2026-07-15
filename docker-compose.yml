@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stock-agent-postgres
+    environment:
+      POSTGRES_USER: stockagent
+      POSTGRES_PASSWORD: stockagent
+      POSTGRES_DB: stockagent
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

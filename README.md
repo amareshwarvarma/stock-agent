@@ -1,0 +1,117 @@
+# Stock Investment Analysis Agent
+
+An AI agent that takes a stock ticker or company name in plain English, fetches its live price via a tool call, and answers — without any hardcoded ticker mapping or parsing. Built as a hands-on learning project to explore agentic tool-use with LangGraph, growing from a single-tool agent toward a routed multi-agent pipeline.
+
+The core idea: ticker extraction ("Apple" → `AAPL`) is delegated entirely to the LLM's own knowledge via tool calling, not regex or a lookup table. The interesting engineering problems that came out of that: picking a model that's actually reliable at tool calling, keeping answers grounded in real tool output instead of hallucinated figures, and handling stale/renamed tickers without silently returning wrong data.
+
+---
+
+## What's implemented
+
+- **Single-tool agent** (Stage 1) — a 2-node LangGraph graph (`agent` ⇄ `tools`) around one Groq-hosted model, with:
+  - `get_stock_price(ticker)` — live price via `yfinance`
+  - `search_ticker(company_name)` — recovery tool for stale/renamed tickers (e.g. Gap Inc.'s old symbol `GPS` → current `GAP`), backed by Yahoo's search API with a confidence guard that refuses to guess rather than return an unrelated match
+- **Chat UI** — Streamlit app with login/register (bcrypt-hashed passwords), multi-turn conversation memory, and a personalized greeting
+- **Conversation logging** — every question/answer/tool-call/user is persisted to Postgres for later analysis
+- **Tracing** — full LLM + tool call traces via LangSmith
+
+---
+
+## Stack
+
+- **Python 3.12+**, **[uv](https://docs.astral.sh/uv/)** for dependency management
+- **LangGraph** — agent orchestration as an explicit state graph
+- **LangChain** — tool definitions, message types, model wrapper
+- **Groq** (`openai/gpt-oss-20b`) — chosen after testing several Groq models for tool-calling reliability (see `Notes` below)
+- **yfinance** — live stock price data
+- **Streamlit** — chat UI
+- **PostgreSQL + SQLAlchemy**, **bcrypt** — conversation logging and auth
+- **LangSmith** — tracing/observability
+
+---
+
+## Setup
+
+### Requirements
+- macOS, Linux, or Windows (via Git Bash or WSL)
+- [Docker](https://www.docker.com/) (for local Postgres)
+- No pre-installed Python package manager needed — `uv` handles Python 3.12 + all dependencies
+
+### 1. Install dependencies
+
+```bash
+uv sync
+```
+
+### 2. Add your API keys
+
+Copy `.env` and fill in:
+
+```
+GROQ_API_KEY=            # free tier at console.groq.com
+GOOGLE_API_KEY=          # reserved for a future stage (not used yet)
+DATABASE_URL=             # postgresql+psycopg://<user>:<password>@localhost:5432/<db> — use the credentials defined in docker-compose.yml
+LANGCHAIN_TRACING_V2=true
+LANGCHAIN_API_KEY=       # free account at smith.langchain.com
+LANGCHAIN_PROJECT=stock-agent
+```
+
+### 3. Start Postgres
+
+```bash
+docker compose up -d
+```
+
+### 4. Run it
+
+CLI:
+```bash
+uv run main.py
+```
+
+Chat UI:
+```bash
+uv run streamlit run app.py
+```
+
+---
+
+## Project structure
+
+```
+.
+├── src/
+│   ├── agent.py           # LangGraph graph definition + tool-call extraction helpers
+│   ├── auth.py             # registration/login validation + bcrypt hashing
+│   ├── db.py                # SQLAlchemy models (users, conversations) + logging
+│   └── tools/
+│       └── stock_data.py    # get_stock_price + search_ticker tools
+├── config.py               # env var loading, LLM client
+├── main.py                 # CLI entrypoint
+├── app.py                  # Streamlit chat UI
+├── docker-compose.yml      # local Postgres
+├── pyproject.toml / uv.lock
+└── .env                    # API keys + DB URL (gitignored, not committed)
+```
+
+---
+
+## Roadmap
+
+| Stage | What it adds | Status |
+|---|---|---|
+| 1 | Single-tool agent — fetches live stock price for any ticker | ✅ Done |
+| 2 | Multi-tool router — adds news search + technical indicators | Planned |
+| 3 | ReAct loop — chains multiple tool calls for multi-step questions | Planned |
+| 4 | RAG on SEC 10-K filings — grounds answers in actual filing text | Planned |
+| 5 | Multi-agent pipeline — Researcher gathers data, Writer produces a memo | Planned |
+| 6 | Model routing — cheap sub-tasks to Groq, synthesis to Gemini | Planned |
+
+---
+
+## Notes
+
+- **Model selection was empirical, not assumed.** Tested three Groq models for tool-calling: one failed tool-call formatting outright, one called tools correctly but hallucinated fabricated figures (market cap, PE ratio, news) in its final answer, and `openai/gpt-oss-20b` did both reliably — that's what's used.
+- **Grounding is enforced via the system prompt** — the model is explicitly told to only state facts the tools returned, after early testing caught it inventing data.
+- **The ticker-resolution fallback was redesigned after a real bug**: an earlier version searched Yahoo by the *failed ticker itself*, which for `GPS` silently returned an unrelated Indonesian penny stock instead of Gap Inc. The fix exposes `search_ticker` as a tool the LLM calls with the *company name* (from the user's own wording, not the broken symbol), with a confidence guard that reports "no match" rather than substitute a guess.
+- This is a learning project — API costs during local development are minimal (Groq's free tier is sufficient for Stage 1).
