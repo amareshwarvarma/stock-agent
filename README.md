@@ -1,5 +1,7 @@
 # Stock Investment Analysis Agent
 
+**Live app:** [sav-stock-agent.streamlit.app](https://sav-stock-agent.streamlit.app)
+
 An AI agent that takes a stock ticker or company name in plain English, fetches its live price via a tool call, and answers — without any hardcoded ticker mapping or parsing. Built as a hands-on learning project to explore agentic tool-use with LangGraph, growing from a single-tool agent toward a routed multi-agent pipeline.
 
 The core idea: ticker extraction ("Apple" → `AAPL`) is delegated entirely to the LLM's own knowledge via tool calling, not regex or a lookup table. The interesting engineering problems that came out of that: picking a model that's actually reliable at tool calling, keeping answers grounded in real tool output instead of hallucinated figures, and handling stale/renamed tickers without silently returning wrong data.
