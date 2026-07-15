@@ -76,6 +76,25 @@ uv run streamlit run app.py
 
 ---
 
+## Deployment
+
+The Streamlit UI is deployed to [Streamlit Community Cloud](https://share.streamlit.io), pointed at this repo, with Postgres hosted on [Neon](https://neon.tech) (free tier). Two things differ from local dev:
+
+- **Secrets** — Streamlit Cloud has no `.env` file. Secrets are set in the app's dashboard (Settings → Secrets) in TOML form, e.g.:
+  ```toml
+  GROQ_API_KEY = "..."
+  DATABASE_URL = "postgresql+psycopg://<user>:<password>@<neon-host>/<db>?sslmode=require"
+  LANGCHAIN_TRACING_V2 = "true"
+  LANGCHAIN_API_KEY = "..."
+  LANGCHAIN_PROJECT = "stock-agent"
+  ```
+  `app.py` mirrors `st.secrets` into `os.environ` on startup so the existing `os.getenv()`-based `config.py`/`src/db.py` code works unchanged in both environments.
+- **Dependencies** — Streamlit Cloud installs from `requirements.txt`, not `pyproject.toml`/`uv.lock`. It's a deliberately minimal, hand-picked list (only what's actually imported today) rather than the full locked dependency set, since `pyproject.toml` also carries heavy unused packages (`torch`, `sentence-transformers`, `chromadb`) reserved for future stages — installing those would slow the build and bloat the free-tier container for no benefit yet.
+
+Postgres tables auto-create on first run (`Base.metadata.create_all` in `src/db.py`), so a fresh Neon database needs no manual migration.
+
+---
+
 ## Project structure
 
 ```

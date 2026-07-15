@@ -6,3 +6,4 @@ data/
 .claude/
 .agents/
 .DS_Store
+.streamlit/secrets.toml

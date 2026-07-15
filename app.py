@@ -1,5 +1,12 @@
+import os
+
 import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
+
+# Streamlit Cloud provides secrets via st.secrets, not a .env file — mirror
+# them into os.environ so config.py/src/db.py's os.getenv() calls still work.
+for _key, _value in st.secrets.items():
+    os.environ.setdefault(_key, str(_value))
 
 from config import GROQ_MODEL
 from src.agent import extract_tickers, extract_tool_calls, graph
