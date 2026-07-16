@@ -64,6 +64,12 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 
+def render_message(text: str) -> None:
+    # st.markdown treats $...$ as LaTeX math, which garbles dollar amounts
+    # and any **bold** markers caught between them — escape literal "$".
+    st.markdown(text.replace("$", "\\$"))
+
+
 st.title("📈 Stock Investment Analysis Agent")
 
 if "messages" not in st.session_state:
@@ -81,12 +87,12 @@ if not st.session_state.messages:
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+        render_message(message["content"])
 
 if query := st.chat_input("Ask about a stock..."):
     st.session_state.messages.append({"role": "user", "content": query})
     with st.chat_message("user"):
-        st.markdown(query)
+        render_message(query)
 
     history = [
         HumanMessage(content=m["content"])
@@ -100,7 +106,7 @@ if query := st.chat_input("Ask about a stock..."):
             result = graph.invoke({"messages": history})
             new_messages = result["messages"][len(history):]
             answer = new_messages[-1].content
-            st.markdown(answer)
+            render_message(answer)
 
     st.session_state.messages.append({"role": "assistant", "content": answer})
 
