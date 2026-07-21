@@ -1,12 +1,19 @@
+import json
 import os
 
+import pandas as pd
 import streamlit as st
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 # Streamlit Cloud provides secrets via st.secrets, not a .env file — mirror
 # them into os.environ so config.py/src/db.py's os.getenv() calls still work.
-for _key, _value in st.secrets.items():
-    os.environ.setdefault(_key, str(_value))
+# Locally there's no secrets.toml at all, which makes st.secrets raise rather
+# than behave like an empty mapping, so guard the lookup.
+try:
+    for _key, _value in st.secrets.items():
+        os.environ.setdefault(_key, str(_value))
+except st.errors.StreamlitSecretNotFoundError:
+    pass
 
 from config import GROQ_MODEL
 from src.agent import extract_tickers, extract_tool_calls, graph
@@ -64,10 +71,52 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 
-def render_message(text: str) -> None:
+CHART_TOOLS = {
+    "get_historical_prices": "Historical close price",
+}
+
+
+def extract_charts(new_messages: list) -> list[dict]:
+    """Build a line-chart series for each historical/forecast tool call in this turn."""
+    tool_calls = {
+        tc["id"]: (tc["name"], tc["args"].get("ticker", "").upper())
+        for m in new_messages
+        for tc in getattr(m, "tool_calls", None) or []
+        if tc["name"] in CHART_TOOLS
+    }
+
+    charts = []
+    for m in new_messages:
+        if not isinstance(m, ToolMessage) or m.tool_call_id not in tool_calls:
+            continue
+        tool_name, ticker = tool_calls[m.tool_call_id]
+        try:
+            payload = json.loads(m.content)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(payload, dict) or not payload or "error" in payload:
+            continue
+
+        label = CHART_TOOLS[tool_name]
+        if tool_name == "get_historical_prices":
+            values = {date: v["close"] for date, v in payload.items()}
+        else:
+            values = payload
+
+        series = pd.Series(values, name=label)
+        series.index = pd.to_datetime(series.index)
+        charts.append({"caption": f"{ticker} — {label.lower()}", "data": series.sort_index()})
+
+    return charts
+
+
+def render_message(message: dict) -> None:
     # st.markdown treats $...$ as LaTeX math, which garbles dollar amounts
     # and any **bold** markers caught between them — escape literal "$".
-    st.markdown(text.replace("$", "\\$"))
+    st.markdown(message["content"].replace("$", "\\$"))
+    for chart in message.get("charts", []):
+        st.caption(chart["caption"])
+        st.line_chart(chart["data"])
 
 
 st.title("📈 Stock Investment Analysis Agent")
@@ -87,12 +136,13 @@ if not st.session_state.messages:
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        render_message(message["content"])
+        render_message(message)
 
 if query := st.chat_input("Ask about a stock..."):
-    st.session_state.messages.append({"role": "user", "content": query})
+    user_message = {"role": "user", "content": query}
+    st.session_state.messages.append(user_message)
     with st.chat_message("user"):
-        render_message(query)
+        render_message(user_message)
 
     history = [
         HumanMessage(content=m["content"])
@@ -106,9 +156,14 @@ if query := st.chat_input("Ask about a stock..."):
             result = graph.invoke({"messages": history})
             new_messages = result["messages"][len(history):]
             answer = new_messages[-1].content
-            render_message(answer)
+            assistant_message = {
+                "role": "assistant",
+                "content": answer,
+                "charts": extract_charts(new_messages),
+            }
+            render_message(assistant_message)
 
-    st.session_state.messages.append({"role": "assistant", "content": answer})
+    st.session_state.messages.append(assistant_message)
 
     tool_calls = extract_tool_calls(new_messages)
     log_turn(

@@ -3,9 +3,13 @@ from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from config import get_llm
-from src.tools.stock_data import get_stock_price, search_ticker
+from src.tools.stock_data import (
+    get_historical_prices,
+    get_stock_price,
+    search_ticker,
+)
 
-tools = [get_stock_price, search_ticker]
+tools = [get_stock_price, search_ticker, get_historical_prices]
 llm_with_tools = get_llm().bind_tools(tools)
 
 SYSTEM_PROMPT = SystemMessage(
@@ -17,7 +21,12 @@ SYSTEM_PROMPT = SystemMessage(
         "If get_stock_price can't find data for a ticker you guessed, don't give up or "
         "guess another symbol yourself — call search_ticker with the company's name "
         "(from the user's own wording, not the failed ticker) to find its current, "
-        "active symbol, then retry get_stock_price with that result."
+        "active symbol, then retry get_stock_price with that result.\n\n"
+        "If the user asks for a price prediction, projection, or forecast, tell them "
+        "you can't provide forecasts — don't invent one.\n\n"
+        "If the user asks about past prices, price history, or how a stock has "
+        "performed over some period, use the get_historical_prices tool rather than "
+        "inventing figures."
     )
 )
 
