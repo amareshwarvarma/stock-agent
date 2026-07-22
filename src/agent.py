@@ -5,11 +5,19 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from config import get_llm
 from src.tools.stock_data import (
     get_historical_prices,
+    get_stock_news,
     get_stock_price,
+    get_technical_indicators,
     search_ticker,
 )
 
-tools = [get_stock_price, search_ticker, get_historical_prices]
+tools = [
+    get_stock_price,
+    search_ticker,
+    get_historical_prices,
+    get_technical_indicators,
+    get_stock_news,
+]
 llm_with_tools = get_llm().bind_tools(tools)
 
 SYSTEM_PROMPT = SystemMessage(
@@ -26,7 +34,14 @@ SYSTEM_PROMPT = SystemMessage(
         "you can't provide forecasts — don't invent one.\n\n"
         "If the user asks about past prices, price history, or how a stock has "
         "performed over some period, use the get_historical_prices tool rather than "
-        "inventing figures."
+        "inventing figures.\n\n"
+        "If the user asks about technical indicators, trend signals, moving averages, "
+        "RSI, MACD, or whether a stock looks overbought/oversold, use the "
+        "get_technical_indicators tool rather than inventing figures. If an indicator "
+        "comes back null, say there isn't enough history yet rather than guessing a value.\n\n"
+        "If the user asks for news, recent events, or 'what's going on' with a stock, use "
+        "the get_stock_news tool. Summarize only the headlines/summaries it returns — "
+        "never invent articles, dates, or outcomes it didn't provide."
     )
 )
 

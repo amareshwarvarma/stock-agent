@@ -71,13 +71,53 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 
-CHART_TOOLS = {
-    "get_historical_prices": "Historical close price",
-}
+CHART_TOOLS = {"get_historical_prices", "get_technical_indicators"}
+
+
+def _historical_price_chart(ticker: str, payload: dict) -> list[dict]:
+    values = {date: v["close"] for date, v in payload.items()}
+    series = pd.Series(values, name="Historical close price")
+    series.index = pd.to_datetime(series.index)
+    return [{"kind": "line", "caption": f"{ticker} — historical close price", "data": series.sort_index()}]
+
+
+def _technical_indicator_charts(ticker: str, payload: dict) -> list[dict]:
+    as_of = payload.get("as_of", "")
+    charts = []
+
+    ma_labels = {"close": "Close", "sma20": "SMA20", "sma50": "SMA50"}
+    ma_values = {ma_labels[k]: payload[k] for k in ma_labels if payload.get(k) is not None}
+    if len(ma_values) > 1:
+        charts.append({
+            "kind": "bar",
+            "caption": f"{ticker} — price vs moving averages ({as_of})",
+            "data": pd.Series(ma_values),
+        })
+
+    macd_labels = {"macd": "MACD", "macd_signal": "Signal", "macd_histogram": "Histogram"}
+    macd_values = {macd_labels[k]: payload[k] for k in macd_labels if payload.get(k) is not None}
+    if macd_values:
+        charts.append({
+            "kind": "bar",
+            "caption": f"{ticker} — MACD ({as_of})",
+            "data": pd.Series(macd_values),
+        })
+
+    if payload.get("rsi14") is not None:
+        rsi = payload["rsi14"]
+        zone = "overbought" if rsi > 70 else "oversold" if rsi < 30 else "neutral"
+        charts.append({
+            "kind": "metric",
+            "caption": f"{ticker} — RSI (14), {zone} ({as_of})",
+            "label": "RSI (14)",
+            "value": rsi,
+        })
+
+    return charts
 
 
 def extract_charts(new_messages: list) -> list[dict]:
-    """Build a line-chart series for each historical/forecast tool call in this turn."""
+    """Build chart entries for each historical-price/indicator tool call in this turn."""
     tool_calls = {
         tc["id"]: (tc["name"], tc["args"].get("ticker", "").upper())
         for m in new_messages
@@ -97,15 +137,10 @@ def extract_charts(new_messages: list) -> list[dict]:
         if not isinstance(payload, dict) or not payload or "error" in payload:
             continue
 
-        label = CHART_TOOLS[tool_name]
         if tool_name == "get_historical_prices":
-            values = {date: v["close"] for date, v in payload.items()}
-        else:
-            values = payload
-
-        series = pd.Series(values, name=label)
-        series.index = pd.to_datetime(series.index)
-        charts.append({"caption": f"{ticker} — {label.lower()}", "data": series.sort_index()})
+            charts.extend(_historical_price_chart(ticker, payload))
+        elif tool_name == "get_technical_indicators":
+            charts.extend(_technical_indicator_charts(ticker, payload))
 
     return charts
 
@@ -116,7 +151,12 @@ def render_message(message: dict) -> None:
     st.markdown(message["content"].replace("$", "\\$"))
     for chart in message.get("charts", []):
         st.caption(chart["caption"])
-        st.line_chart(chart["data"])
+        if chart["kind"] == "line":
+            st.line_chart(chart["data"])
+        elif chart["kind"] == "bar":
+            st.bar_chart(chart["data"])
+        elif chart["kind"] == "metric":
+            st.metric(chart["label"], chart["value"])
 
 
 st.title("📈 Stock Investment Analysis Agent")

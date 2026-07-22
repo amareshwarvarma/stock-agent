@@ -1,6 +1,9 @@
 import json
+import pandas_ta as ta
 import requests
 import yfinance as yf
+from ddgs import DDGS
+from ddgs.exceptions import DDGSException, RatelimitException, TimeoutException
 from langchain_core.tools import tool
 
 SEARCH_URL = "https://query1.finance.yahoo.com/v1/finance/search"
@@ -105,6 +108,84 @@ def get_historical_prices(ticker: str, period: str = "1mo", interval: str = "1d"
         for index, row in history.iterrows()
     }
     return json.dumps(data)
+
+
+@tool
+def get_technical_indicators(ticker: str, period: str = "6mo") -> str:
+    """Get current technical indicators (moving averages, RSI, MACD) for a stock ticker.
+
+    Args:
+        ticker: The stock ticker symbol, e.g. "AAPL" for Apple, "TSLA" for Tesla.
+        period: How much daily history to compute indicators over. The 50-day
+            moving average needs at least 50 trading days of history to be
+            meaningful. Defaults to "6mo".
+
+    Returns:
+        JSON string with the latest close price, SMA20, SMA50, RSI14, and MACD
+        (line, signal, histogram) values. Indicators that don't have enough
+        history yet are returned as null. Returns an error message if no price
+        data was found.
+    """
+    history = yf.Ticker(ticker).history(period=period)
+    if history.empty:
+        return (
+            f"{NOT_FOUND.format(ticker=ticker)} "
+            "If you know the company name, try the search_ticker tool to find its current symbol."
+        )
+
+    close = history["Close"]
+    macd = ta.macd(close)
+
+    def last(series):
+        if series is None or series.dropna().empty:
+            return None
+        return round(series.dropna().iloc[-1], 2)
+
+    return json.dumps({
+        "as_of": close.index[-1].strftime("%Y-%m-%d"),
+        "close": round(close.iloc[-1], 2),
+        "sma20": last(ta.sma(close, length=20)),
+        "sma50": last(ta.sma(close, length=50)),
+        "rsi14": last(ta.rsi(close, length=14)),
+        "macd": last(macd["MACD_12_26_9"]) if macd is not None else None,
+        "macd_signal": last(macd["MACDs_12_26_9"]) if macd is not None else None,
+        "macd_histogram": last(macd["MACDh_12_26_9"]) if macd is not None else None,
+    })
+
+
+@tool
+def get_stock_news(ticker: str, max_results: int = 5) -> str:
+    """Get recent news headlines for a stock ticker.
+
+    Args:
+        ticker: The stock ticker symbol, e.g. "AAPL" for Apple, "TSLA" for Tesla.
+        max_results: Maximum number of headlines to return. Defaults to 5.
+
+    Returns:
+        JSON list of {date, title, summary, source, url} for recent articles,
+        ordered most recent first, or an error message if the search failed.
+    """
+    try:
+        results = DDGS().news(f"{ticker} stock", max_results=max_results)
+    except (RatelimitException, TimeoutException):
+        return f"News search failed for '{ticker}' due to a search-provider error."
+    except DDGSException:
+        results = []
+
+    if not results:
+        return f"No recent news found for '{ticker}'."
+
+    articles = [
+        {
+            "date": r.get("date", ""),
+            "title": r.get("title", ""),
+            "summary": r.get("body", ""),
+            "source": r.get("source", ""),
+            "url": r.get("url", ""),
+        }
+        for r in results
+    ]
+    return json.dumps(articles)
 
 
 @tool

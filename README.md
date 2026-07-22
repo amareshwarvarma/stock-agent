@@ -13,6 +13,10 @@ The core idea: ticker extraction ("Apple" → `AAPL`) is delegated entirely to t
 - **Single-tool agent** (Stage 1) — a 2-node LangGraph graph (`agent` ⇄ `tools`) around one Groq-hosted model, with:
   - `get_stock_price(ticker)` — live price via `yfinance`
   - `search_ticker(company_name)` — recovery tool for stale/renamed tickers (e.g. Gap Inc.'s old symbol `GPS` → current `GAP`), backed by Yahoo's search API with a confidence guard that refuses to guess rather than return an unrelated match
+- **Multi-tool router** (Stage 2) — three more tools on the same graph, each grounded via the system prompt so the model reports only what the tool returned:
+  - `get_historical_prices(ticker, period, interval)` — OHLCV history via `yfinance`, charted as a line chart in the UI
+  - `get_technical_indicators(ticker, period)` — SMA20/SMA50, RSI14, and MACD via `pandas-ta`, rendered as bar charts + an RSI metric
+  - `get_stock_news(ticker, max_results)` — recent headlines via `ddgs`, distinguishing "no results" from actual search-provider failures
 - **Chat UI** — Streamlit app with login/register (bcrypt-hashed passwords), multi-turn conversation memory, and a personalized greeting
 - **Conversation logging** — every question/answer/tool-call/user is persisted to Postgres for later analysis
 - **Tracing** — full LLM + tool call traces via LangSmith
@@ -25,7 +29,9 @@ The core idea: ticker extraction ("Apple" → `AAPL`) is delegated entirely to t
 - **LangGraph** — agent orchestration as an explicit state graph
 - **LangChain** — tool definitions, message types, model wrapper
 - **Groq** (`openai/gpt-oss-20b`) — chosen after testing several Groq models for tool-calling reliability (see `Notes` below)
-- **yfinance** — live stock price data
+- **yfinance** — live stock price + historical/technical data
+- **pandas-ta** — SMA/RSI/MACD calculations
+- **ddgs** — news search
 - **Streamlit** — chat UI
 - **PostgreSQL + SQLAlchemy**, **bcrypt** — conversation logging and auth
 - **LangSmith** — tracing/observability
@@ -106,7 +112,8 @@ Postgres tables auto-create on first run (`Base.metadata.create_all` in `src/db.
 │   ├── auth.py             # registration/login validation + bcrypt hashing
 │   ├── db.py                # SQLAlchemy models (users, conversations) + logging
 │   └── tools/
-│       └── stock_data.py    # get_stock_price + search_ticker tools
+│       └── stock_data.py    # get_stock_price, search_ticker, get_historical_prices,
+│                             # get_technical_indicators, get_stock_news tools
 ├── config.py               # env var loading, LLM client
 ├── main.py                 # CLI entrypoint
 ├── app.py                  # Streamlit chat UI
@@ -122,7 +129,7 @@ Postgres tables auto-create on first run (`Base.metadata.create_all` in `src/db.
 | Stage | What it adds | Status |
 |---|---|---|
 | 1 | Single-tool agent — fetches live stock price for any ticker | ✅ Done |
-| 2 | Multi-tool router — adds news search + technical indicators | Planned |
+| 2 | Multi-tool router — adds news search + technical indicators | ✅ Done |
 | 3 | ReAct loop — chains multiple tool calls for multi-step questions | Planned |
 | 4 | RAG on SEC 10-K filings — grounds answers in actual filing text | Planned |
 | 5 | Multi-agent pipeline — Researcher gathers data, Writer produces a memo | Planned |
